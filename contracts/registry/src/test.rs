@@ -27,7 +27,7 @@ fn setup() -> (Env, Address, RegistryContractClient<'static>) {
     (env, admin, client)
 }
 
-@[test]
+#[test]
 fn test_batch_get_profile_role() {
     let (env, _admin, client) = setup();
     let issuer = Address::generate(&env);
