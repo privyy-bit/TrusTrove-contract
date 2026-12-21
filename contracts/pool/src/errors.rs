@@ -83,4 +83,7 @@ pub enum PoolError {
     /// reconcile (the actual token balance does not exceed the pool's
     /// recorded available liquidity) (issue #1291).
     NoDonationToReconcile = 34,
+    /// Returned when a withdrawal returns less than the caller's requested
+    /// minimum proceeds (`withdraw_with_min_amount`, issue #1280).
+    MinimumProceedsNotMet = 35,
 }

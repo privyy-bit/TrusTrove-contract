@@ -1045,6 +1045,36 @@ impl InvoiceContract {
             due_date,
             funding_asset,
             memo_hash,
+            None,
+        )
+    }
+
+    pub fn create_with_po_hash(
+        env: Env,
+        issuer: Address,
+        buyer: Address,
+        face_value: u128,
+        due_date: u64,
+        funding_asset: Address,
+        memo_hash: Option<BytesN<32>>,
+        po_hash: BytesN<32>,
+    ) -> BytesN<32> {
+        require_not_paused(&env);
+        issuer.require_auth();
+        buyer.require_auth();
+        let is_zero = po_hash.to_array().iter().all(|byte| *byte == 0);
+        if is_zero {
+            panic_with_error!(&env, InvoiceError::InvalidConfiguration);
+        }
+        Self::create_inner(
+            &env,
+            issuer,
+            buyer,
+            face_value,
+            due_date,
+            funding_asset,
+            memo_hash,
+            Some(po_hash),
         )
     }
 
@@ -1088,6 +1118,7 @@ impl InvoiceContract {
         due_date: u64,
         funding_asset: Address,
         memo_hash: Option<BytesN<32>>,
+        po_hash: Option<BytesN<32>>,
     ) -> BytesN<32> {
         if issuer == buyer {
             panic_with_error!(env, InvoiceError::InvalidParticipants);
@@ -1212,6 +1243,17 @@ impl InvoiceContract {
             }
         }
 
+        if let Some(po) = po_hash {
+            let is_zero = po.to_array().iter().all(|byte| *byte == 0);
+            if !is_zero {
+                let po_key = DataKey::BuyerPurchaseOrderHash(invoice_id.clone());
+                env.storage().persistent().set(&po_key, &po);
+                env.storage()
+                    .persistent()
+                    .extend_ttl(&po_key, TTL_THRESHOLD, TTL_EXTEND_TO);
+            }
+        }
+
         let entry_key = DataKey::CreatedAtIndexEntry(counter as u32);
         env.storage()
             .persistent()
@@ -1226,13 +1268,14 @@ impl InvoiceContract {
         increment_status_count(env, InvoiceStatus::Created);
         Self::extend_instance_ttl(env);
 
-        events::invoice_created(
+        events::invoice_created_with_po_hash(
             env,
             &invoice_id,
             &invoice.issuer,
             &invoice.buyer,
             face_value,
             &funding_asset,
+            po_hash.clone(),
         );
         invoice_id
     }
@@ -1313,6 +1356,7 @@ impl InvoiceContract {
                 face_value,
                 due_date,
                 funding_asset.clone(),
+                None,
                 None,
             );
             created.push_back(invoice_id);

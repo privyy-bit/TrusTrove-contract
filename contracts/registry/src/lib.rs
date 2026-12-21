@@ -1093,6 +1093,53 @@ impl RegistryContract {
     /// ```ignore
     /// let issuer_count = client.get_profile_count(&Role::Issuer);
     /// ```
+    /// Returns the decoded [`Role`] for each address in a batch, with an explicit
+    /// missing-profile result for unregistered addresses (#1259).
+    ///
+    /// Similar to [`batch_get_metadata_key`](Self::batch_get_metadata_key), this view
+    /// returns bounded address/role pairs in input order, performing at most 50 profile
+    /// reads and extending the TTL of every profile that exists. Unregistered or missing
+    /// profiles return `None` explicitly.
+    ///
+    /// # Arguments
+    /// * `env` - The Soroban environment.
+    /// * `addresses` - The profile addresses to look up, at most `MAX_BATCH_SIZE` (50)
+    ///   per call. An empty vector returns an empty result.
+    ///
+    /// # Panics
+    /// * `RegistryError::NotInitialized` if the contract has not been initialized.
+    /// * `RegistryError::BatchSizeExceeded` if `addresses.len() > MAX_BATCH_SIZE`.
+    ///
+    /// # Returns
+    /// * `Vec<(Address, Option<Role>)>` - One pair per input address, in input order,
+    ///   pairing the address with `Some(role)` if registered or `None` if missing.
+    pub fn batch_get_profile_role(
+        env: Env,
+        addresses: Vec<Address>,
+    ) -> Vec<(Address, Option<Role>)> {
+        Self::require_initialized(&env);
+        if addresses.len() > MAX_BATCH_SIZE {
+            panic_with_error!(&env, RegistryError::BatchSizeExceeded);
+        }
+
+        let mut results: Vec<(Address, Option<Role>)> = Vec::new(&env);
+        for address in addresses.iter() {
+            let key = DataKey::Profile(address.clone());
+            let role_opt: Option<Role> = match env.storage().persistent().get::<_, Profile>(&key) {
+                Some(profile) => {
+                    env.storage()
+                        .persistent()
+                        .extend_ttl(&key, TTL_THRESHOLD, TTL_EXTEND_TO);
+                    Some(profile.role())
+                }
+                None => None,
+            };
+            results.push_back((address, role_opt));
+        }
+        Self::extend_instance_ttl(&env);
+        results
+    }
+
     pub fn get_profile_count(env: Env, role: Role) -> u32 {
         let count_key = DataKey::ProfileCount(role);
         match env.storage().persistent().get::<_, u32>(&count_key) {
