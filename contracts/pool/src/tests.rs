@@ -53,3 +53,58 @@ fn test_withdraw_with_min_amount_failure_leaves_state_unchanged() {
     assert_eq!(client.balance(&redeemer), shares_before);
     assert_eq!(funding_token.balance(&redeemer), token_balance_before);
 }
+
+#[test]
+#[should_panic(expected = "DepositLocked")]
+fn test_deposit_lock_period_rejection() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(PoolContract, ());
+    let client = PoolContractClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let funding_token = soroban_sdk::token::Client::new(&env, &env.register_stellar_asset_contract(admin.clone()));
+
+    client.initialize(&admin, &funding_token.address);
+
+    // Set a 1-hour lock period
+    client.set_deposit_lock_period(&3600);
+    assert_eq!(client.get_deposit_lock_period(), 3600);
+
+    let lp = Address::generate(&env);
+    funding_token.mint(&lp, &1000);
+
+    client.deposit(&lp, &1000);
+    let shares = client.balance(&lp);
+
+    // Immediate withdrawal should panic due to deposit lock
+    client.withdraw(&lp, &shares);
+}
+
+#[test]
+fn test_deposit_lock_period_expired_success() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let contract_id = env.register(PoolContract, ());
+    let client = PoolContractClient::new(&env, &contract_id);
+
+    let admin = Address::generate(&env);
+    let funding_token = soroban_sdk::token::Client::new(&env, &env.register_stellar_asset_contract(admin.clone()));
+
+    client.initialize(&admin, &funding_token.address);
+
+    client.set_deposit_lock_period(&3600);
+
+    let lp = Address::generate(&env);
+    funding_token.mint(&lp, &1000);
+
+    client.deposit(&lp, &1000);
+    let shares = client.balance(&lp);
+
+    // Advance ledger timestamp past the lock period
+    env.ledger().set_timestamp(env.ledger().timestamp() + 3601);
+
+    let withdrawn = client.withdraw(&lp, &shares);
+    assert!(withdrawn > 0);
+    assert_eq!(client.balance(&lp), 0);
+}

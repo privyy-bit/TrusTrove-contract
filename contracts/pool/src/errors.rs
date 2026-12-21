@@ -86,4 +86,7 @@ pub enum PoolError {
     /// Returned when a withdrawal returns less than the caller's requested
     /// minimum proceeds (`withdraw_with_min_amount`, issue #1280).
     MinimumProceedsNotMet = 35,
+    /// Returned when an LP attempts to withdraw before their per-deposit lock
+    /// period has elapsed (`withdraw` or `withdraw_with_min_amount`, issue #1283).
+    DepositLocked = 36,
 }
